@@ -1,0 +1,238 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum ProjectStatus {
+  DRAFT
+  UNDER_REVIEW
+  QUOTATION_GENERATED
+  APPROVED
+  COMPLETED
+}
+
+model User {
+  id        String    @id @default(uuid())
+  name      String
+  email     String    @unique
+  role      Role      @default(CUSTOMER)
+  avatar    String?
+  projects  Project[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Project {
+  id             String              @id @default(uuid())
+  name           String
+  location       String
+  propertyType   String              // Apartment, Villa, Commercial, Office
+  bhk            String
+  budget         Float
+  possessionDate String
+  preferredStyle String
+  floorPlanUrl   String?
+  measurements   String?
+  status         ProjectStatus       @default(UNDER_REVIEW)
+  userId         String
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionnaires RoomQuestionnaire[]
+  quotations     Quotation[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+}
+
+model RoomQuestionnaire {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  roomType    String   // Kitchen, Living Room, Master Bedroom, etc.
+  layout      String?  // L Shape, U Shape, Straight, Island
+  finish      String?  // Acrylic, PU, Laminate, Veneer
+  cabinetType String?  // Plywood, HDHMR, Particle Board
+  countertop  String?  // Quartz, Granite, Marble
+  appliances  String?
+  lighting    String?  // Profile LED, COB, Chandelier
+  storage     String?  // Loft, Wardrobe, Drawers
+  notes       String?
+  images      String?  // JSON string or comma separated URLs
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Quotation {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  materialCost         Float           @default(0)
+  labourCost           Float           @default(0)
+  hardwareCost         Float           @default(0)
+  accessoriesCost      Float           @default(0)
+  installationCharge   Float           @default(0)
+  transportationCharge Float           @default(0)
+  gst                  Float           @default(0)
+  discount             Float           @default(0)
+  grandTotal           Float           @default(0)
+  timelineWeeks        Int             @default(6)
+  warrantyYears        Int             @default(10)
+  termsAndConditions   String?
+  status               String          @default("GENERATED") // GENERATED, SENT, ACCEPTED, REQUESTED_CHANGES
+  items                QuotationItem[]
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+}
+
+model QuotationItem {
+  id           String    @id @default(uuid())
+  quotationId  String
+  quotation    Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  roomName     String
+  category     String    // Woodwork, Hardware, Countertop, Labour
+  moduleName   String
+  material     String
+  dimensions   String?
+  unitPrice    Float
+  quantity     Int
+  totalAmount  Float
+}
+
+// ==========================================
+// INTERNAL CATALOGUE & VENDOR DATABASE
+// (Customers never see this)
+// ==========================================
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String    @unique // Kitchen, Wardrobe, Living, Bath, False Ceiling
+  description String?
+  products    Product[]
+  modules     Module[]
+}
+
+model Brand {
+  id          String    @id @default(uuid())
+  name        String    @unique // Hettich, Blum, Hafele, Greenply, Century, Caesarstone
+  tier        String    @default("PREMIUM") // STANDARD, PREMIUM, LUXURY
+  products    Product[]
+}
+
+model Material {
+  id           String    @id @default(uuid())
+  name         String    @unique // BWP Marine Plywood, HDHMR, Teak Wood, Quartz
+  baseCostSqFt Float     @default(150)
+  vendorId     String?
+  vendor       VendorInformation? @relation(fields: [vendorId], references: [id])
+  products     Product[]
+}
+
+model Finish {
+  id          String    @id @default(uuid())
+  name        String    @unique // High-Gloss Acrylic, PU Paint, Matte Laminate
+  costMultiplier Float  @default(1.2)
+}
+
+model Product {
+  id          String    @id @default(uuid())
+  name        String
+  sku         String    @unique
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id])
+  brandId     String
+  brand       Brand     @relation(fields: [brandId], references: [id])
+  materialId  String
+  material    Material  @relation(fields: [materialId], references: [id])
+  unitPrice   Float
+  inStock     Boolean   @default(true)
+}
+
+model Module {
+  id          String    @id @default(uuid())
+  name        String    // Base Cabinet 2-Door, Tall Pantry Unit, Sliding Wardrobe
+  categoryId  String
+  category    Category  @relation(fields: [categoryId], references: [id])
+  defaultWidth  Float   // inches
+  defaultHeight Float   // inches
+  defaultDepth  Float   // inches
+  basePrice     Float
+}
+
+model Pricing {
+  id            String   @id @default(uuid())
+  entityType    String   // MODULE, MATERIAL, ACCESSORY
+  entityName    String   @unique
+  costPrice     Float
+  sellingPrice  Float
+  marginPercent Float
+}
+
+model LabourCost {
+  id            String @id @default(uuid())
+  workType      String @unique // Carpentry, Painting, Electrical, Plumbing, Countertop Cutting
+  costPerSqFt   Float  @default(45)
+  minCharge     Float  @default(1500)
+}
+
+model Accessory {
+  id            String @id @default(uuid())
+  name          String @unique // Tandem Box, Corner Carousel, Pull-out Bottle Rack
+  brand         String @default("Hettich")
+  price         Float
+}
+
+model Tax {
+  id            String @id @default(uuid())
+  name          String @unique // GST 18%
+  percentage    Float  @default(18.0)
+  isActive      Boolean @default(true)
+}
+
+model DiscountRule {
+  id            String  @id @default(uuid())
+  name          String  @unique // Festive Offer, Villa Grand Discount
+  minBudget     Float   @default(500000)
+  discountPct   Float   @default(5.0)
+  maxDiscount   Float   @default(100000)
+  isActive      Boolean @default(true)
+}
+
+model VendorInformation {
+  id               String     @id @default(uuid())
+  companyName      String     @unique
+  contactPerson    String
+  phone            String
+  email            String
+  address          String
+  gstNumber        String?
+  paymentTerms     String     @default("50% Advance, 50% against delivery")
+  rating           Float      @default(4.8)
+  suppliedMaterials Material[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+model RoomTemplate {
+  id          String @id @default(uuid())
+  name        String @unique // Modern Minimalist Kitchen, Luxury Master Bedroom
+  roomType    String
+  estCost     Float
+  description String
+  imageUrl    String
+}
+
+model QuotationTemplate {
+  id            String @id @default(uuid())
+  name          String @unique // Standard 3BHK Package, Premium Villa Package
+  propertyType  String
+  baseCost      Float
+  timelineWeeks Int    @default(8)
+  warrantyYears Int    @default(10)
+}
